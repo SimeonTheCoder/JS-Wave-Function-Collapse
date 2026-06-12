@@ -3,8 +3,8 @@ import { modules } from './modules.js';
 // import { renderField } from './rendering.js';
 import { generateField } from './wfc.js';
 
-const width = 40 * 3;
-const height = 40 * 3;
+const width = 10 * 3;
+const height = 10 * 3;
 
 // const field = generateField(width, height, modules, (i, j) =>
 // 	i == 0 || i == width - 1 || j == 0 || j == height - 1 ? 0 : -1,

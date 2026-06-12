@@ -2,23 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'https://unpkg.com/three@0.179.1/examples/jsm/controls/OrbitControls.js';
 import { FBXLoader } from 'https://unpkg.com/three@0.179.1/examples/jsm/loaders/FBXLoader.js';
 
-const cityGrid = [
-	[2, 1, 4, 3, 1, 2],
-	[1, 1, 1, 1, 1, 4],
-	[4, 1, 2, 3, 1, 1],
-	[1, 1, 1, 1, 4, 0],
-	[2, 3, 0, 1, 2, 4],
-	[4, 1, 1, 1, 5, 0],
-];
-const colors = [
-	0x676767, //pavement
-	0x00ff00, // green
-	0xff0000, // red
-	0x0000ff, // blue
-	0xff69b4, // pink
-];
+const manager = new THREE.LoadingManager();
+const loader = new FBXLoader(manager);
 
-// renderCity(cityGrid, colors);
+// THIS is the magic line
+manager.setURLModifier((url) => {
+	return './assets/' + url.split(/[/\\]/).pop();
+});
 
 export default async function renderCity(matrix, colors) {
 	const scene = new THREE.Scene();
@@ -34,6 +24,7 @@ export default async function renderCity(matrix, colors) {
 	const renderer = new THREE.WebGLRenderer({ antialias: true });
 	renderer.setSize(window.innerWidth - 20, window.innerHeight - 20);
 	renderer.shadowMap.enabled = true;
+
 	document.body.appendChild(renderer.domElement);
 
 	const ambientLight = new THREE.AmbientLight(0xffffff, 1.5);
@@ -43,6 +34,8 @@ export default async function renderCity(matrix, colors) {
 	directionalLight.position.set(20, 30, 20);
 	directionalLight.castShadow = true;
 	scene.add(directionalLight);
+
+	scene.add(new THREE.AxesHelper(500));
 
 	const cellSize = 2;
 	const gap = 0.3;
@@ -57,51 +50,72 @@ export default async function renderCity(matrix, colors) {
 	const offsetX = -(cityWidth - spacing) / 2;
 	const offsetZ = -(cityDepth - spacing) / 2;
 
-	const defaultHeight = 1;
-
 	const planeGeometry = new THREE.PlaneGeometry(spacing, spacing);
 
-	let cellGeometry = new THREE.BoxGeometry(cellSize, defaultHeight, cellSize);
+	// -----------------------
+	// Load FBX
+	// -----------------------
 
-	const loader = new FBXLoader();
-	await loader.load('./model.fbx', (object) => {
-		console.log(object);
+	const buildingPrefab = await new Promise((resolve, reject) => {
+		loader.load(
+			'./model.fbx',
+			(object) => {
+				object.scale.setScalar(0.01);
 
-		object.scale.setScalar(0.01);
+				const box = new THREE.Box3().setFromObject(object);
+				const center = box.getCenter(new THREE.Vector3());
 
-		const box = new THREE.Box3().setFromObject(object);
-		const center = box.getCenter(new THREE.Vector3());
+				// center X/Z
+				object.position.x -= center.x;
+				object.position.z -= center.z;
 
-		object.position.sub(center); // 👈 this is the magic violence
+				// align bottom to ground
+				object.position.y -= box.min.y;
 
-		const box2 = new THREE.Box3().setFromObject(object);
+				object.traverse((child) => {
+					if (child.isMesh) {
+						child.castShadow = true;
+						child.receiveShadow = true;
 
-		console.log(box2.min);
-		console.log(box2.max);
-		console.log(box2.getSize(new THREE.Vector3()));
+						const mat = child.material;
 
-		object.traverse((child) => {
-			if (child.isMesh) {
-				console.log('mesh', child);
-				console.log('geometry', child.geometry);
-				console.log('material', child.material);
-				cellGeometry = child.geometry;
-			}
+						if (mat) {
+							mat.transparent = false;
+							mat.opacity = 1;
 
-			child.material = new THREE.MeshPhysicalMaterial({
-				color: 0xcccccc,
-			});
-		});
+							// kill accidental alpha maps
+							if ('alphaMap' in mat) mat.alphaMap = null;
 
-		scene.add(object);
+							mat.depthWrite = true;
+							mat.depthTest = true;
+
+							mat.needsUpdate = true;
+						}
+					}
+				});
+
+				resolve(object);
+			},
+			undefined,
+			reject,
+		);
 	});
 
-	scene.add(new THREE.AxesHelper(500));
+	// Measure height AFTER centering
+	const buildingHeight = new THREE.Box3()
+		.setFromObject(buildingPrefab)
+		.getSize(new THREE.Vector3()).y;
+
+	console.log('Building height:', buildingHeight);
+
+	// -----------------------
+	// Materials
+	// -----------------------
 
 	const materials = colors.map(
-		(c, i) =>
+		(color) =>
 			new THREE.MeshStandardMaterial({
-				color: colors[i],
+				color,
 			}),
 	);
 
@@ -109,6 +123,7 @@ export default async function renderCity(matrix, colors) {
 	generateCity();
 
 	camera.position.set(15, 15, 15);
+
 	const controls = new OrbitControls(camera, renderer.domElement);
 	controls.target.set(0, 0, 0);
 	controls.enableDamping = true;
@@ -121,6 +136,10 @@ export default async function renderCity(matrix, colors) {
 	});
 
 	animate();
+
+	// ============================================================
+	// Ground
+	// ============================================================
 
 	function generateGround() {
 		const groundGeometry = new THREE.PlaneGeometry(
@@ -136,64 +155,34 @@ export default async function renderCity(matrix, colors) {
 
 		ground.rotation.x = -Math.PI / 2;
 		ground.receiveShadow = true;
+
 		scene.add(ground);
 	}
+
+	// ============================================================
+	// City
+	// ============================================================
 
 	function generateCity() {
 		const dummy = new THREE.Object3D();
 
-		// Count instances first
 		let roadCount = 0;
-		const buildingCounts = new Array(materials.length).fill(0);
 
 		for (let row = 0; row < rows; row++) {
 			for (let col = 0; col < cols; col++) {
-				const prefabId = matrix[row][col];
-
-				if (prefabId === 0) continue;
-
-				if (prefabId === 1) {
+				if (matrix[row][col] === 1) {
 					roadCount++;
-					continue;
 				}
-
-				const height = Math.floor(Math.random() * 5) + 1;
-				buildingCounts[prefabId - 1] += height;
 			}
 		}
 
-		// Roads
-		const roadMaterial = materials[0];
 		const roads = new THREE.InstancedMesh(
 			planeGeometry,
-			roadMaterial,
+			materials[0],
 			roadCount,
 		);
 
 		roads.receiveShadow = true;
-
-		// Buildings
-		const buildingMeshes = {};
-
-		for (let i = 1; i < materials.length; i++) {
-			if (buildingCounts[i] === 0) continue;
-
-			const mesh = new THREE.InstancedMesh(
-				cellGeometry,
-				materials[i],
-				buildingCounts[i],
-			);
-
-			mesh.castShadow = true;
-			mesh.receiveShadow = true;
-
-			buildingMeshes[i] = {
-				mesh,
-				index: 0,
-			};
-
-			scene.add(mesh);
-		}
 
 		scene.add(roads);
 
@@ -208,186 +197,44 @@ export default async function renderCity(matrix, colors) {
 				const x = col * spacing + offsetX;
 				const z = row * spacing + offsetZ;
 
+				// Roads
 				if (prefabId === 1) {
-					dummy.position.set(x, 0.1, z);
+					dummy.position.set(x, 0.05, z);
 					dummy.rotation.set(-Math.PI / 2, 0, 0);
 					dummy.scale.set(1, 1, 1);
 
 					dummy.updateMatrix();
 
 					roads.setMatrixAt(roadIndex++, dummy.matrix);
+
 					continue;
 				}
 
+				// Buildings
 				const floors = Math.floor(Math.random() * 5) + 1;
 
-				const entry = buildingMeshes[prefabId - 1];
-
 				for (let floor = 0; floor < floors; floor++) {
-					dummy.position.set(x, defaultHeight / 2 + floor, z);
+					const section = buildingPrefab.clone(true);
 
-					dummy.rotation.set(0, 0, 0);
-					dummy.scale.set(1, 1, 1);
+					section.position.set(x, floor * buildingHeight, z);
 
-					dummy.updateMatrix();
-
-					entry.mesh.setMatrixAt(entry.index++, dummy.matrix);
+					scene.add(section);
 				}
 			}
 		}
 
 		roads.instanceMatrix.needsUpdate = true;
-
-		for (const key in buildingMeshes) {
-			buildingMeshes[key].mesh.instanceMatrix.needsUpdate = true;
-		}
 	}
+
+	// ============================================================
+	// Render Loop
+	// ============================================================
 
 	function animate() {
 		requestAnimationFrame(animate);
 
 		controls.update();
+
 		renderer.render(scene, camera);
 	}
 }
-// scene.background = new THREE.Color(0x87ceeb);
-
-// const camera = new THREE.PerspectiveCamera(
-//     60,
-//     window.innerWidth / window.innerHeight,
-//     0.1,
-//     1000,
-// );
-
-// const renderer = new THREE.WebGLRenderer({ antialias: true });
-// renderer.setSize(window.innerWidth - 20, window.innerHeight - 20);
-// renderer.shadowMap.enabled = true;
-// document.body.appendChild(renderer.domElement);
-
-// const ambientLight = new THREE.AmbientLight(0xffffff, 1.5);
-// scene.add(ambientLight);
-
-// const directionalLight = new THREE.DirectionalLight(0xffffff, 2);
-// directionalLight.position.set(20, 30, 20);
-// directionalLight.castShadow = true;
-// scene.add(directionalLight);
-
-// const cityGrid = [
-//     [2, 1, 4, 3, 1, 2],
-//     [1, 1, 1, 1, 1, 4],
-//     [4, 1, 2, 3, 1, 1],
-//     [1, 1, 1, 1, 4, 0],
-//     [2, 3, 0, 1, 2, 4],
-//     [4, 1, 1, 1, 5, 0],
-// ];
-
-// const cellSize = 2;
-// const gap = 0.3;
-// const spacing = cellSize + gap;
-
-// const rows = cityGrid.length;
-// const cols = cityGrid[0].length;
-
-// const cityWidth = cols * spacing;
-// const cityDepth = rows * spacing;
-
-// const offsetX = -(cityWidth - spacing) / 2;
-// const offsetZ = -(cityDepth - spacing) / 2;
-
-// const groundGeometry = new THREE.PlaneGeometry(cityWidth + 4, cityDepth + 4);
-
-// const groundMaterial = new THREE.MeshStandardMaterial({
-//     color: 0xcccccc,
-// });
-
-// const ground = new THREE.Mesh(groundGeometry, groundMaterial);
-
-// ground.rotation.x = -Math.PI / 2;
-// ground.receiveShadow = true;
-// scene.add(ground);
-
-// const gridHelper = new THREE.GridHelper(
-//     Math.max(cityWidth, cityDepth) + 4,
-//     Math.max(rows, cols) + 2
-// );
-// scene.add(gridHelper);
-
-// for (let row = 0; row < rows; row++) {
-//     for (let col = 0; col < cols; col++) {
-//         const prefabId = cityGrid[row][col];
-
-//         if (prefabId === 0) continue;
-//         if (prefabId === 1) {
-//             const geometry = new THREE.PlaneGeometry(spacing, spacing);
-//             const material = new THREE.MeshStandardMaterial({
-//                 color: colors[prefabId],
-//             });
-//             const road = new THREE.Mesh(geometry, material);
-//             road.receiveShadow = true;
-//             road.rotation.x = -Math.PI / 2;
-
-//             road.position.set(
-//                 col * spacing + offsetX,
-//                 0.1,
-//                 row * spacing + offsetZ,
-//             );
-
-//             scene.add(road);
-//             continue;
-//         }
-
-//         const height = Math.floor(Math.random() * 5) + 1;
-
-//         for (let floor = 0; floor < height; floor++) {
-//             const defaultHeight = 1;
-//             const geometry = new THREE.BoxGeometry(
-//                 cellSize,
-//                 defaultHeight,
-//                 cellSize,
-//             );
-
-//             const material = new THREE.MeshStandardMaterial({
-//                 color: colors[prefabId],
-//             });
-
-//             const building = new THREE.Mesh(geometry, material);
-
-//             building.castShadow = true;
-//             building.receiveShadow = true;
-
-//             building.position.set(
-//                 col * spacing + offsetX,
-//                 defaultHeight / 2 + floor,
-//                 row * spacing + offsetZ,
-//             );
-
-//             scene.add(building);
-//         }
-//     }
-// }
-
-// // ----------------------
-// // Camera
-// // ----------------------
-
-// camera.position.set(15, 15, 15);
-
-// const controls = new OrbitControls(camera, renderer.domElement);
-
-// controls.target.set(0, 0, 0);
-// controls.enableDamping = true;
-
-// // ----------------------
-// // Resize
-// // ----------------------
-
-// window.addEventListener("resize", () => {
-//     camera.aspect = window.innerWidth / window.innerHeight;
-//     camera.updateProjectionMatrix();
-
-//     renderer.setSize(window.innerWidth, window.innerHeight);
-// });
-
-// ----------------------
-// Render Loop
-// ----------------------
