@@ -122,17 +122,23 @@ function chooseState(options, modules) {
 	return 0;
 }
 
-export function generateField(cellsX, cellsY, modules, setupFunction) {
+export function generateField(
+	cellsX,
+	cellsY,
+	modules,
+	setupFunction,
+	buildingsCount,
+) {
 	generateRules(modules);
 
 	const field = [];
 	const options = [];
 
-	for (let i = 0; i < cellsY; i++) {
+	for (let i = 0; i < cellsY / 3; i++) {
 		const fieldCurrRow = [];
 		const optionsCurrRow = [];
 
-		for (let j = 0; j < cellsX; j++) {
+		for (let j = 0; j < cellsX / 3; j++) {
 			const cell = [];
 			for (let k = 0; k < modules.length; k++) cell.push(k);
 
@@ -144,8 +150,8 @@ export function generateField(cellsX, cellsY, modules, setupFunction) {
 		options.push(optionsCurrRow);
 	}
 
-	for (let i = 0; i < cellsY; i++) {
-		for (let j = 0; j < cellsX; j++) {
+	for (let i = 0; i < cellsY / 3; i++) {
+		for (let j = 0; j < cellsX / 3; j++) {
 			if (field[i][j] == -1) continue;
 			updateNeighbours(j, i, field, options, modules);
 		}
@@ -153,7 +159,7 @@ export function generateField(cellsX, cellsY, modules, setupFunction) {
 
 	let steps = 0;
 
-	while (steps++ < cellsX * cellsY + 5 && !isDone(field)) {
+	while (steps++ < ((cellsX / 3) * cellsY) / 3 + 5 && !isDone(field)) {
 		const [leastY, leastX] = findLeastEntropy(field, options);
 
 		const pick = chooseState(options[leastY][leastX], modules);
@@ -164,5 +170,29 @@ export function generateField(cellsX, cellsY, modules, setupFunction) {
 		updateNeighbours(leastX, leastY, field, options, modules);
 	}
 
-	return field;
+	const result = [];
+
+	for (let i = 0; i < cellsY; i++) {
+		const resultCurrRow = [];
+
+		for (let j = 0; j < cellsX; j++) {
+			const module = field[Math.floor(i / 3)][Math.floor(j / 3)];
+
+			const curr = modules[module].data[i % 3][j % 3];
+
+			if (curr == 0 && module != 0) {
+				resultCurrRow.push(
+					Math.floor(Math.random() * buildingsCount) + 2,
+				);
+
+				continue;
+			}
+
+			resultCurrRow.push(curr);
+		}
+
+		result.push(resultCurrRow);
+	}
+
+	return result;
 }

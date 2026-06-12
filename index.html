@@ -6,11 +6,19 @@
 		<title>Document</title>
 	</head>
 	<body>
-		<canvas width="1000px" height="1000px"></canvas>
+		<!-- <canvas width="1000px" height="1000px"></canvas> -->
 
-		<script type="module" src="./modules.js"></script>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://unpkg.com/three@0.179.0/build/three.module.js"
+				}
+			}
+		</script>
+
+		<!-- <script type="module" src="./modules.js"></script>
 		<script type="module" src="./wfc.js"></script>
-		<script type="module" src="./rendering.js"></script>
+		<script type="module" src="./rendering.js"></script> -->
 		<script type="module" src="./script.js"></script>
 	</body>
 </html>

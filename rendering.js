@@ -5,11 +5,13 @@ const ctx = document.querySelector('canvas').getContext('2d');
 const width = document.querySelector('canvas').width;
 const height = document.querySelector('canvas').height;
 
-let cellsX = 50;
-let cellsY = 50;
+let cellsX = 60;
+let cellsY = 60;
 
 let cellWidth = width / cellsX;
 let cellHeight = height / cellsY;
+
+const colors = ['white', 'gray', 'green', 'red', 'blue', 'pink'];
 
 function updateSize(field) {
 	cellsX = field[0].length;
@@ -24,27 +26,15 @@ export function renderField(field) {
 
 	for (let i = 0; i < field.length; i++) {
 		for (let j = 0; j < field[i].length; j++) {
-			renderModule(field[i][j] > 0 ? field[i][j] : 0, j, i);
+			renderModule(field[i][j], j, i);
 		}
 	}
 }
 
 export function renderModule(moduleIndex, cellX, cellY) {
-	for (let i = 0; i < 3; i++) {
-		for (let j = 0; j < 3; j++) {
-			const curr = modules[moduleIndex].data[i][j];
+	ctx.fillStyle = colors[moduleIndex];
 
-			if (curr == 1) ctx.fillStyle = 'gray';
-			else ctx.fillStyle = moduleIndex == 0 ? 'lightgray' : 'black';
-
-			ctx.fillRect(
-				(cellX + j / 3) * cellWidth,
-				(cellY + i / 3) * cellHeight,
-				cellWidth / 3 + 1,
-				cellHeight / 3 + 1,
-			);
-		}
-	}
+	ctx.fillRect(cellX * cellWidth, cellY * cellHeight, cellWidth, cellHeight);
 
 	// ctx.strokeRect(
 	// 	cellX * cellWidth,
